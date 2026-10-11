@@ -1,0 +1,6 @@
+[project]
+name = "shed"
+version = "0.1.0"
+description = "Load shedding lab: overload a fixed-capacity server and compare shedding strategies"
+requires-python = ">=3.11"
+dependencies = ["aiohttp>=3.9"]
