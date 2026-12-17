@@ -86,6 +86,8 @@ async def one(session, url, t: Tally, critical: bool, deadline: float, retry: st
 
 async def run(url: str, rps: float, duration: float, deadline_ms: int = 500,
               mix: float = 0.0, retry: str = "none", seed: int = 1) -> dict:
+    if not (0 < rps < float("inf") and 0 < duration < float("inf")):
+        raise ValueError("rps and duration must be finite and positive")
     rnd = random.Random(seed)
     t, budget = Tally(), RetryBudget()
     loop = asyncio.get_running_loop()
@@ -94,6 +96,8 @@ async def run(url: str, rps: float, duration: float, deadline_ms: int = 500,
         start = nxt = loop.time()
         while nxt < start + duration:
             nxt += rnd.expovariate(rps)
+            if nxt >= start + duration:
+                break
             if (d := nxt - loop.time()) > 0:
                 await asyncio.sleep(d)
             critical = rnd.random() < mix
@@ -101,14 +105,15 @@ async def run(url: str, rps: float, duration: float, deadline_ms: int = 500,
             tasks.append(asyncio.create_task(one(session, url, t, critical, deadline_ms / 1000, retry, budget)))
         await asyncio.gather(*tasks)
     n = len(tasks)
-    q = statistics.quantiles(t.lat, n=1000) if len(t.lat) >= 2 else [0.0] * 999
+    q = statistics.quantiles(t.lat, n=1000) if len(t.lat) >= 2 else (t.lat or [0.0]) * 999
+    denominator = max(1, n)
     out = {
         "offered_rps": round(n / duration),
         "goodput_rps": round(t.ok / duration),
-        "shed_pct": round(100 * t.shed / n, 1),
-        "timeout_pct": round(100 * t.timeout / n, 1),
-        "error_pct": round(100 * t.error / n, 1),
-        "amplification": round(t.attempts / n, 2),
+        "shed_pct": round(100 * t.shed / denominator, 1),
+        "timeout_pct": round(100 * t.timeout / denominator, 1),
+        "error_pct": round(100 * t.error / denominator, 1),
+        "amplification": round(t.attempts / denominator, 2),
         "p50_ms": round(q[499] * 1000),
         "p99_ms": round(q[989] * 1000),
         "p999_ms": round(q[998] * 1000),

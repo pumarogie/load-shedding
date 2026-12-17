@@ -44,12 +44,18 @@ def run_point(strategy: str, load: float, duration: float = 4.0, cpu: bool = Fal
                 break
             except OSError:
                 time.sleep(0.05)
+        else:
+            raise TimeoutError(f"Benchmark server did not start on port {port}")
         res = asyncio.run(loadgen.run(f"http://127.0.0.1:{port}/", load * capacity, duration,
                                       deadline_ms, mix, retry))
         srv = stats(port)
     finally:
         proc.terminate()
-        proc.wait()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
     return {"strategy": strategy, "mode": "cpu" if cpu else "io", "load": load, "retry": retry,
             "mix": mix, "capacity_rps": round(capacity), **res,
             "wasted": srv["wasted"], "backlog_left": srv["queue"]}
